@@ -1,0 +1,82 @@
+name: Deploy Web release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download release package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release site
+          gh release download "$RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "clase-de-literatura-web.zip" \
+            --dir release
+          unzip -tq release/clase-de-literatura-web.zip
+          unzip -q release/clase-de-literatura-web.zip -d site
+
+      - name: Verify release contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            index.html
+            index.js
+            index.wasm
+            index.pck
+            index.png
+            index.icon.png
+            index.apple-touch-icon.png
+            index.audio.position.worklet.js
+            index.audio.worklet.js
+            release-manifest.json
+          )
+          for file in "${required[@]}"; do
+            test -s "site/$file"
+          done
+          if find site -type l -print -quit | grep -q .; then
+            echo "Release package contains a symbolic link." >&2
+            exit 1
+          fi
+          test "$(jq -r '.entry_point' site/release-manifest.json)" = "index.html"
+          expected_pck_sha="$(jq -r '.files[] | select(.path == "index.pck") | .sha256 | ascii_downcase' site/release-manifest.json)"
+          actual_pck_sha="$(sha256sum site/index.pck | cut -d ' ' -f 1)"
+          test "$actual_pck_sha" = "$expected_pck_sha"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload verified site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
