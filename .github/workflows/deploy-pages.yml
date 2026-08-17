@@ -37,6 +37,10 @@ jobs:
             --pattern "clase-de-literatura-web.zip.part-*" \
             --dir release
           cat release/clase-de-literatura-web.zip.part-* > release/clase-de-literatura-web.zip
+          if unzip -Z1 release/clase-de-literatura-web.zip | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+            echo "Release package contains an unsafe path." >&2
+            exit 1
+          fi
           unzip -tq release/clase-de-literatura-web.zip
           unzip -q release/clase-de-literatura-web.zip -d site
 
@@ -54,6 +58,7 @@ jobs:
             index.apple-touch-icon.png
             index.audio.position.worklet.js
             index.audio.worklet.js
+            PLAYTEST.txt
             release-manifest.json
           )
           for file in "${required[@]}"; do
@@ -63,10 +68,33 @@ jobs:
             echo "Release package contains a symbolic link." >&2
             exit 1
           fi
+          expected_files="$(printf '%s\n' "${required[@]}" | sort)"
+          actual_files="$(find site -type f -printf '%P\n' | sort)"
+          test "$actual_files" = "$expected_files"
+
+          release_sha="${RELEASE_TAG#web-rc-}"
+          test "$RELEASE_TAG" = "web-rc-$release_sha"
+          [[ "$release_sha" =~ ^[0-9a-f]{7}$ ]]
+          test "$(jq -r '.schema_version' site/release-manifest.json)" = "1"
           test "$(jq -r '.entry_point' site/release-manifest.json)" = "index.html"
-          expected_pck_sha="$(jq -r '.files[] | select(.path == "index.pck") | .sha256 | ascii_downcase' site/release-manifest.json)"
-          actual_pck_sha="$(sha256sum site/index.pck | cut -d ' ' -f 1)"
-          test "$actual_pck_sha" = "$expected_pck_sha"
+          commit_sha="$(jq -r '.commit_sha' site/release-manifest.json)"
+          [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]
+          test "${commit_sha:0:7}" = "$release_sha"
+          test "$(jq -r '.candidate_id' site/release-manifest.json)" = "clase-de-literatura-$RELEASE_TAG"
+          if grep -Eq 'source_export_path|C:\\\\Users\\\\' site/release-manifest.json; then
+            echo "Release manifest exposes a local source path." >&2
+            exit 1
+          fi
+
+          expected_manifest_files="$(printf '%s\n' "${required[@]}" | grep -v '^release-manifest.json$' | sort)"
+          actual_manifest_files="$(jq -r '.files[].path' site/release-manifest.json | sort)"
+          test "$actual_manifest_files" = "$expected_manifest_files"
+          while IFS=$'\t' read -r file bytes expected_sha; do
+            test -f "site/$file"
+            test "$(stat -c '%s' "site/$file")" = "$bytes"
+            actual_sha="$(sha256sum "site/$file" | cut -d ' ' -f 1)"
+            test "$actual_sha" = "${expected_sha,,}"
+          done < <(jq -r '.files[] | [.path, (.bytes | tostring), .sha256] | @tsv' site/release-manifest.json)
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
