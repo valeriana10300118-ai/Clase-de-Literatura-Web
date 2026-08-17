@@ -6,6 +6,6 @@ Play the current release:
 
 <https://valeriana10300118-ai.github.io/Clase-de-Literatura-Web/>
 
-Each deployment is built from a versioned release package, verifies the packaged Godot runtime files and game pack checksum, and then publishes the verified files through GitHub Pages.
+Each deployment reconstructs a versioned release package from independently uploadable parts, verifies the ZIP, packaged Godot runtime files, and game pack checksum, and then publishes the verified files through GitHub Pages.
 
 Copyright © 2026. All rights reserved.

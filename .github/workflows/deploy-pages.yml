@@ -36,8 +36,9 @@ jobs:
           mkdir -p release site
           gh release download "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
-            --pattern "clase-de-literatura-web.zip" \
+            --pattern "clase-de-literatura-web.zip.part-*" \
             --dir release
+          cat release/clase-de-literatura-web.zip.part-* > release/clase-de-literatura-web.zip
           unzip -tq release/clase-de-literatura-web.zip
           unzip -q release/clase-de-literatura-web.zip -d site
 
